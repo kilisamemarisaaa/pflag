@@ -3,6 +3,7 @@ package pflag
 import (
 	"fmt"
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -95,6 +96,37 @@ func TestIPNetDefault(t *testing.T) {
 			t.Fatalf("invalid string being converted to CIDR: %s", vals[i])
 		} else if !equalCIDR(*cidr, v) {
 			t.Fatalf("expected cidrs[%d] to be %s but got: %s", i, vals[i], v)
+		}
+	}
+}
+
+func TestGetIPNetSliceZeroDefaultElement(t *testing.T) {
+	f := NewFlagSet("test", ContinueOnError)
+	want := []net.IPNet{
+		getCIDR(net.ParseCIDR("192.0.2.0/24")),
+		{},
+		getCIDR(net.ParseCIDR("2001:db8::/64")),
+	}
+	f.IPNetSlice("nets", want, "")
+
+	got, err := f.GetIPNetSlice("nets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+	if err := f.Set("nets", "<nil>"); err == nil {
+		t.Error("Set accepted a literal <nil> as a CIDR")
+	}
+}
+
+func TestGetIPNetSliceIncompleteDefault(t *testing.T) {
+	for _, n := range []net.IPNet{{IP: net.ParseIP("192.0.2.1")}, {Mask: net.CIDRMask(24, 32)}} {
+		f := NewFlagSet("test", ContinueOnError)
+		f.IPNetSlice("nets", []net.IPNet{n}, "")
+		if _, err := f.GetIPNetSlice("nets"); err == nil {
+			t.Errorf("expected an error for incomplete network %#v", n)
 		}
 	}
 }

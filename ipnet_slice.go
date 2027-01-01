@@ -111,7 +111,7 @@ func (s *ipNetSliceValue) GetSlice() []string {
 	return out
 }
 
-func ipNetSliceConv(val string) (interface{}, error) {
+func ipNetSliceConv(val string) ([]net.IPNet, error) {
 	val = strings.Trim(val, "[]")
 	// Empty string would cause a slice with one (empty) entry
 	if len(val) == 0 {
@@ -122,7 +122,7 @@ func ipNetSliceConv(val string) (interface{}, error) {
 	for i, sval := range ss {
 		_, n, err := net.ParseCIDR(strings.TrimSpace(sval))
 		if err != nil {
-			return nil, fmt.Errorf("invalid string being converted to CIDR: %s", sval)
+			return []net.IPNet{}, fmt.Errorf("invalid string being converted to CIDR: %s", sval)
 		}
 		out[i] = *n
 	}
@@ -131,11 +131,27 @@ func ipNetSliceConv(val string) (interface{}, error) {
 
 // GetIPNetSlice returns the []net.IPNet value of a flag with the given name
 func (f *FlagSet) GetIPNetSlice(name string) ([]net.IPNet, error) {
-	val, err := f.getFlagType(name, "ipNetSlice", ipNetSliceConv)
+	val, err := f.getFlagType(name, "ipNetSlice", nil)
 	if err != nil {
 		return []net.IPNet{}, err
 	}
-	return val.([]net.IPNet), nil
+	s, ok := val.(*ipNetSliceValue)
+	if !ok {
+		return ipNetSliceConv(val.(Value).String())
+	}
+
+	out := make([]net.IPNet, len(*s.value))
+	for i, network := range *s.value {
+		// Incomplete networks also print as "<nil>". Only skip a true zero value.
+		if network.IP == nil && network.Mask == nil {
+			continue
+		}
+		out[i], err = s.fromString(network.String())
+		if err != nil {
+			return []net.IPNet{}, err
+		}
+	}
+	return out, nil
 }
 
 // IPNetSliceVar defines a ipNetSlice flag with specified name, default value, and usage string.
